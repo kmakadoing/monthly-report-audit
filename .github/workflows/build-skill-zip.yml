@@ -1,0 +1,54 @@
+name: Build skill ZIP
+
+on:
+  push:
+    branches: [main]
+    paths-ignore:
+      - monthly-report-audit.zip
+      - README.md
+      - LICENSE
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: build-monthly-report-audit-zip
+  cancel-in-progress: false
+
+jobs:
+  package:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+
+      - name: Build, verify and publish the installable ZIP
+        shell: bash
+        run: |
+          set -euo pipefail
+          skill=monthly-report-audit
+          archive="$skill.zip"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          # A newer push may arrive while the archive is being built.
+          for attempt in 1 2 3; do
+            git fetch --no-tags origin refs/heads/main
+            git checkout --detach FETCH_HEAD
+            git archive --format=zip --prefix="$skill/" -o "$archive" HEAD -- . \
+              ':(top,exclude).*' ":(top,exclude)$archive" \
+              ':(top,exclude)README.md' ':(top,exclude)LICENSE'
+            unzip -tq "$archive"
+            unzip -p "$archive" "$skill/SKILL.md" | cmp SKILL.md -
+            git add -- "$archive"
+            if git diff --cached --quiet; then
+              exit 0
+            fi
+            git commit -m "Rebuild installable skill ZIP"
+            if git push origin HEAD:refs/heads/main; then
+              exit 0
+            fi
+          done
+          exit 1
